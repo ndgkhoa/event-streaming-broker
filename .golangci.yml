@@ -1,0 +1,87 @@
+version: "2"
+formatters:
+  enable: [gofumpt, goimports]
+  settings:
+    goimports:
+      local-prefixes: [github.com/ndgkhoa/event-streaming-broker]
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - copyloopvar
+    - depguard
+    - errorlint
+    - exhaustive
+    - gocognit
+    - gocritic
+    - gosec
+    - intrange
+    - misspell
+    - modernize
+    - nolintlint
+    - perfsprint
+    - revive
+    - sloglint
+    - testifylint
+    - unconvert
+    - unparam
+    - usestdlibvars
+    - wastedassign
+  settings:
+    depguard:
+      rules:
+        assertions:
+          deny:
+            - pkg: github.com/alecthomas/assert
+              desc: use github.com/stretchr/testify
+            - pkg: github.com/go-jose/go-jose/v4/testutils
+              desc: use github.com/stretchr/testify
+            - pkg: github.com/instana/testify
+              desc: use github.com/stretchr/testify
+        production:
+          files: ["!$test", "!**/clustertest/*.go"]
+          deny:
+            - pkg: github.com/stretchr/testify
+              desc: only for tests
+            - pkg: github.com/Shopify/toxiproxy
+              desc: only for tests
+    exhaustive:
+      default-signifies-exhaustive: true
+    gocognit:
+      min-complexity: 15
+    gosec:
+      excludes: [G104, G115, G304, G404]
+    sloglint:
+      static-msg: true
+      msg-style: lowercased
+      key-naming-case: snake
+      no-global: all
+    testifylint:
+      disable: [require-error]
+    revive:
+      rules:
+        - name: blank-imports
+        - name: context-as-argument
+        - name: error-naming
+        - name: error-return
+        - name: errorf
+        - name: if-return
+        - name: increment-decrement
+        - name: indent-error-flow
+        - name: range
+        - name: receiver-naming
+        - name: superfluous-else
+        - name: unexported-return
+        - name: unreachable-code
+  exclusions:
+    rules:
+      - path: internal/cluster/logging\.go
+        linters: [sloglint]
+        text: message should be a string literal or a constant
+      - path: _test\.go|clustertest/|crashfs/
+        linters: [errcheck, gocognit, gosec, revive, unparam]
+      - linters: [errcheck]
+        text: Error return value of `.*Close` is not checked
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

@@ -1,0 +1,9 @@
+/bin/
+/dist/
+/data/
+*.test
+*.prof
+*.out
+.DS_Store
+.env
+/certs/
