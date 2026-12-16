@@ -39,7 +39,7 @@ Name: `event-streaming-broker`. Module: `github.com/ndgkhoa/event-streaming-brok
 | Snapshot stores metadata and partition end offsets | Copying every message per snapshot is wasteful | Full data in each snapshot |
 | Message data is streamed only to a follower that needs a snapshot | Same | - |
 | Deleted topics keep their files until a later snapshot | The previous snapshot still refers to them | Delete at once |
-| Assignment is computed by the broker, changes are seen on heartbeat | No join barrier | Kafka classic rebalance |
+| Assignment is computed by the broker, changes are seen on heartbeat | No join barrier | Stop-and-rejoin rebalance |
 | Generation carries the Raft term, commits are fenced in the state machine | Old members cannot move offsets back after failover | In-memory check only |
 | Network faults: test `StreamLayer` for full cuts, Toxiproxy for lost replies, one-way failures and latency | Each covers what the other cannot | Only one of them |
 | testify for assertions, only in tests | Asked for by the owner, common in Go projects | stdlib `testing` only |

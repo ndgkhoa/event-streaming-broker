@@ -4,8 +4,7 @@
 ![Raft](https://img.shields.io/badge/Raft-hashicorp%2Fraft-844FBA?logo=hashicorp&logoColor=white&labelColor=black)
 ![Prometheus](https://img.shields.io/badge/Prometheus-Metrics-E6522C?logo=prometheus&logoColor=white&labelColor=black)
 ![Docker](https://img.shields.io/badge/Docker-Distroless-2496ED?logo=docker&logoColor=white&labelColor=black)
-![GoReleaser](https://img.shields.io/badge/GoReleaser-Binaries-00ADD8?logo=goreleaser&logoColor=white&labelColor=black)
-![Testify](https://img.shields.io/badge/Testify-Toxiproxy-5FA04E?logo=go&logoColor=white&labelColor=black)
+![Testify](https://img.shields.io/badge/Testify-Toxiproxy-5FA04E?labelColor=black)
 ![golangci-lint](https://img.shields.io/badge/golangci--lint-v2-60A5FA?logo=go&logoColor=white&labelColor=black)
 
 [![CI](https://github.com/ndgkhoa/event-streaming-broker/actions/workflows/ci.yml/badge.svg)](https://github.com/ndgkhoa/event-streaming-broker/actions/workflows/ci.yml)
@@ -13,7 +12,7 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/ndgkhoa/event-streaming-broker/client.svg)](https://pkg.go.dev/github.com/ndgkhoa/event-streaming-broker/client)
 [![License](https://img.shields.io/badge/License-MIT-blue)](./LICENSE)
 
-Replicated **event streaming broker** in Go — Kafka-style partitioned topics on a purpose-built append-only storage engine, Raft consensus across three nodes with an fsync before every acknowledgement, idempotent producers that make retries safe, consumer groups with automatic takeover, a binary TCP protocol secured by mutual TLS, and Prometheus metrics.
+Replicated **event streaming broker** in Go — partitioned topics on a purpose-built append-only storage engine, Raft consensus across three nodes with an fsync before every acknowledgement, idempotent producers that make retries safe, consumer groups with automatic takeover, a binary TCP protocol secured by mutual TLS, and Prometheus metrics.
 
 ## Highlights
 
@@ -29,7 +28,7 @@ Replicated **event streaming broker** in Go — Kafka-style partitioned topics o
 - **Replication:** hashicorp/raft · bbolt (term and vote only)
 - **Storage:** own segmented log · CRC32C · fsync
 - **Protocol / security:** binary over TCP · mTLS (TLS 1.3)
-- **Observability:** Prometheus · `log/slog` · pprof
+- **Observability:** Prometheus · slog · pprof
 - **Testing:** testify · Toxiproxy · rapid · porcupine · goleak · Go fuzzing
 - **Ops:** Docker (distroless) · Docker Compose · GitHub Actions · GoReleaser
 - **Dev tooling:** golangci-lint · govulncheck · commitlint · Trivy
