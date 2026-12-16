@@ -51,6 +51,13 @@ Refs: #12
 
 ## Tests
 
+- A file starts with its types and helpers, then the tests. A test name states the behavior: `TestRetryAfterLostReplyIsStoredOnce`.
+- Put a blank line between preparing, acting and checking, except in very short tests.
+- Cases that differ only in data go in a slice named `tests`, with field names, and run with `t.Run(test.name, ...)`. Ordered steps on one state are a plain loop.
+- Check which error came back: `require.ErrorIs`, or `require.ErrorContains` when there is no error value. A bare `require.Error` also passes when the test itself is wrong.
+- Take a context with a time limit from `clustertest.Within`.
+- Packages that start goroutines check for leaks with `goleak`.
+- No `t.Parallel()`: many tests depend on timing.
 - [testify](https://github.com/stretchr/testify): `require` by default, `assert` when the test should continue.
 - Wait with `clustertest.Eventually`. It runs the condition on the test goroutine, where `require` is allowed. `require.Eventually` does not.
 - `clustertest.Network` cuts nodes off completely. [Toxiproxy](https://github.com/Shopify/toxiproxy) covers the rest: lost replies, one-way failures and latency.
