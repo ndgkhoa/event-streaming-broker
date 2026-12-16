@@ -1,0 +1,32 @@
+min-version: v0.13.0
+formatter: default
+rules:
+  - header-min-length
+  - header-max-length
+  - header-full-stop
+  - type-enum
+  - scope-empty
+  - scope-enum
+  - description-empty
+  - body-leading-blank
+  - body-max-line-length
+severity:
+  default: error
+settings:
+  header-min-length:
+    argument: 10
+  header-max-length:
+    argument: 72
+  header-full-stop:
+    argument: "."
+  type-enum:
+    argument: [feat, fix, perf, refactor, test, docs, build, ci, chore, revert]
+  scope-empty: {}
+  scope-enum:
+    argument: [client, cli, server, wire, group, cluster, broker, storage, admin, app, test, docker, release, ci, deps, repo]
+    flags:
+      allow-empty: false
+  description-empty: {}
+  body-leading-blank: {}
+  body-max-line-length:
+    argument: 100
