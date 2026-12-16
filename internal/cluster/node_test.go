@@ -67,6 +67,7 @@ func TestSingleNodeRestart(t *testing.T) {
 	produce(t, c.Leader(), topic.ID, 0, 20)
 	require.NoError(t, c.Leader().Snapshot())
 	produce(t, c.Leader(), topic.ID, 20, 20)
+
 	for range 3 {
 		c.Stop("n1")
 		c.Start("n1")
@@ -79,8 +80,10 @@ func TestLeaderLossKeepsAcknowledgedMessages(t *testing.T) {
 	old := c.Leader()
 	topic := createTopic(t, old)
 	produce(t, old, topic.ID, 0, 50)
+
 	c.Stop(old.Self().ID)
 	produce(t, c.Leader(), topic.ID, 50, 50)
+
 	c.Start(old.Self().ID)
 	for _, node := range c.Nodes {
 		requireMessages(t, node, 100)
@@ -92,11 +95,13 @@ func TestIsolatedLeaderAcknowledgesNothing(t *testing.T) {
 	old := c.Leader()
 	topic := createTopic(t, old)
 	produce(t, old, topic.ID, 0, 10)
+
 	c.Network.Isolate(old.Self().ID)
 	_, err := old.Propose(message(t, topic.ID, 999))
-	require.Error(t, err, "isolated leader acknowledged a write")
-	require.True(t, errors.Is(err, cluster.ErrUncertain) || errors.Is(err, cluster.ErrNotLeader), "unexpected error: %v", err)
+	require.True(t, errors.Is(err, cluster.ErrUncertain) || errors.Is(err, cluster.ErrNotLeader), "isolated leader answered with: %v", err)
+
 	produce(t, c.Leader(old.Self().ID), topic.ID, 10, 10)
+
 	c.Network.Heal()
 	for _, node := range c.Nodes {
 		requireMessages(t, node, 20)
@@ -114,27 +119,31 @@ func TestWipedFollowerRecoversFromSnapshot(t *testing.T) {
 			follower = id
 		}
 	}
+
 	c.Stop(follower)
 	require.NoError(t, os.RemoveAll(c.Dir(follower)))
 	produce(t, leader, topic.ID, 30, 30)
 	require.NoError(t, leader.Snapshot())
 	produce(t, leader, topic.ID, 60, 10)
+
 	requireMessages(t, c.Start(follower), 70)
 
 	c.Stop(follower)
 	requireMessages(t, c.Start(follower), 70)
 }
 
-func TestDeletedTopicSurvivesSnapshotTransfer(t *testing.T) {
+func TestDeletedTopicStaysDeletedAfterRestart(t *testing.T) {
 	c := clustertest.New(t, 1, nil)
 	topic := createTopic(t, c.Leader())
 	produce(t, c.Leader(), topic.ID, 0, 5)
 	require.NoError(t, c.Leader().Snapshot())
 	_, err := c.Leader().Propose(broker.DeleteTopic{Name: "orders"})
 	require.NoError(t, err)
+
 	c.Stop("n1")
 	node := c.Start("n1")
 	c.Leader()
+
 	_, err = node.Broker().Topic("orders")
 	require.ErrorIs(t, err, broker.ErrUnknownTopic)
 }
@@ -150,17 +159,19 @@ func TestGrowingLogTriggersSnapshot(t *testing.T) {
 
 func TestConfigRejectsUnknownNode(t *testing.T) {
 	_, err := cluster.Open(cluster.Config{NodeID: "x", DataDir: t.TempDir()})
-	require.Error(t, err, "opened a node missing from the peer list")
+	require.ErrorContains(t, err, `node "x" is not in the peer list`)
 }
 
 func TestDataDirectoryCannotBeSharedByTwoNodes(t *testing.T) {
 	c := clustertest.New(t, 1, nil)
 	topic := createTopic(t, c.Leader())
 	produce(t, c.Leader(), topic.ID, 0, 10)
+
 	_, err := cluster.Open(cluster.Config{
 		NodeID: "n1", DataDir: c.Dir("n1"), Peers: c.Peers, RaftBind: "127.0.0.1:0",
 	})
-	require.Error(t, err, "opened a data directory that is in use")
+	require.ErrorContains(t, err, "lock data directory")
+
 	produce(t, c.Leader(), topic.ID, 10, 10)
 	requireMessages(t, c.Leader(), 20)
 }

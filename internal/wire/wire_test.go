@@ -48,6 +48,7 @@ func TestMessagesRoundTrip(t *testing.T) {
 func TestErrorResponseRoundTrip(t *testing.T) {
 	want := &Error{Code: CodeNotLeader, Message: "go away", Leader: "host:1"}
 	frame := EncodeResponse(7, nil, want)
+
 	correlation, r, err := DecodeResponseHeader(frame[LengthSize:])
 	require.NoError(t, err)
 	require.Equal(t, uint32(7), correlation)

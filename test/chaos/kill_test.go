@@ -1,7 +1,6 @@
 package chaos
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -31,11 +30,11 @@ func duration(t *testing.T) time.Duration {
 func TestKilledProcessesLoseNothing(t *testing.T) {
 	c := startProcesses(t, 3)
 	length := duration(t)
-	ctx, cancel := context.WithTimeout(context.Background(), length+90*time.Second)
-	defer cancel()
+	ctx := clustertest.Within(t, length+90*time.Second)
 	require.NoError(t, c.client().CreateTopic(ctx, "orders", 2))
 	w := c.startWorkload(ctx, 3)
 	kills := 0
+
 	for deadline := time.Now().Add(length); time.Now().Before(deadline); kills++ {
 		c.waitReady()
 		time.Sleep(rand.N(800 * time.Millisecond))
@@ -54,6 +53,7 @@ func TestKilledProcessesLoseNothing(t *testing.T) {
 			c.start(p)
 		}
 	}
+
 	c.waitReady()
 	w.finish(t)
 	c.verify(ctx, w)
@@ -62,16 +62,17 @@ func TestKilledProcessesLoseNothing(t *testing.T) {
 
 func TestRollingRestartLosesNothing(t *testing.T) {
 	c := startProcesses(t, 3)
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
-	defer cancel()
+	ctx := clustertest.Within(t, 90*time.Second)
 	require.NoError(t, c.client().CreateTopic(ctx, "orders", 2))
 	w := c.startWorkload(ctx, 3)
+
 	for _, p := range c.members {
 		c.waitReady()
 		time.Sleep(300 * time.Millisecond)
 		c.stop(p)
 		c.start(p)
 	}
+
 	c.waitReady()
 	w.finish(t)
 	c.verify(ctx, w)
@@ -79,10 +80,10 @@ func TestRollingRestartLosesNothing(t *testing.T) {
 
 func TestResumedLeaderDoesNotRejectNewOffsets(t *testing.T) {
 	c := startProcesses(t, 3)
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
+	ctx := clustertest.Within(t, 60*time.Second)
 	cluster := c.client()
 	require.NoError(t, cluster.CreateTopic(ctx, "orders", 1))
+
 	for round := range 3 {
 		c.waitReady()
 		paused := c.leader()
@@ -90,8 +91,10 @@ func TestResumedLeaderDoesNotRejectNewOffsets(t *testing.T) {
 		require.NoError(t, err)
 		_, err = stale.Fetch(ctx, "orders", 0, 0, client.FetchOptions{})
 		require.NoError(t, err)
+
 		c.signal(paused, syscall.SIGSTOP)
 		clustertest.Eventually(t, "another leader", func() bool { return c.leader(paused) != nil })
+
 		producer := cluster.NewProducer(client.ProducerConfig{})
 		var offset uint64
 		for range 2 {
@@ -100,6 +103,7 @@ func TestResumedLeaderDoesNotRejectNewOffsets(t *testing.T) {
 			_, offset, err = ack.Wait(ctx)
 			require.NoError(t, err)
 		}
+
 		result := make(chan error, 1)
 		go func() {
 			messages, err := stale.Fetch(ctx, "orders", 0, offset, client.FetchOptions{MaxBytes: 1})
@@ -108,6 +112,7 @@ func TestResumedLeaderDoesNotRejectNewOffsets(t *testing.T) {
 			}
 			result <- err
 		}()
+
 		time.Sleep(200 * time.Millisecond)
 		c.signal(paused, syscall.SIGCONT)
 		assert.NoError(t, <-result, "round %d: fetch from the resumed leader", round)
@@ -121,12 +126,12 @@ func TestFullDiskStopsNodeWithoutLosingData(t *testing.T) {
 	p := c.add()
 	p.fileBlocks = 8192
 	c.start(p)
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
+	ctx := clustertest.Within(t, 60*time.Second)
 	cl := c.client()
 	require.NoError(t, cl.CreateTopic(ctx, "orders", 2))
 	producer := cl.NewProducer(client.ProducerConfig{DeliveryTimeout: 2 * time.Second})
 	acked := &workload{acked: map[string]bool{}}
+
 	for i := 0; ; i++ {
 		value := fmt.Sprintf("p0-%07d", i) + strings.Repeat("x", 100<<10)
 		ack, err := producer.SendTo(ctx, "orders", 0, client.Record{Value: []byte(value)})
@@ -136,8 +141,10 @@ func TestFullDiskStopsNodeWithoutLosingData(t *testing.T) {
 		}
 		acked.acked[value] = true
 	}
+
 	require.Error(t, p.command.Wait())
 	require.Equal(t, 1, p.command.ProcessState.ExitCode())
+
 	p.fileBlocks = 0
 	c.start(p)
 	c.waitReady()

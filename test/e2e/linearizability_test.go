@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ndgkhoa/event-streaming-broker/client"
+	"github.com/ndgkhoa/event-streaming-broker/internal/cluster/clustertest"
 )
 
 type operation struct {
@@ -70,30 +71,6 @@ func (h *history) record(clientID int, op operation, run func() (outcome, bool))
 	})
 }
 
-func TestHistoryIsLinearizableUnderPartitions(t *testing.T) {
-	h := start(t, 3, nil)
-	ctx := within(t)
-	require.NoError(t, h.client().CreateTopic(ctx, "orders", 1))
-	events := &history{started: time.Now()}
-	running, stop := context.WithCancel(ctx)
-	var group sync.WaitGroup
-	for id := range 5 {
-		c := h.client()
-		group.Go(func() { exercise(running, ctx, c, id, events) })
-	}
-	for range 4 {
-		time.Sleep(400 * time.Millisecond)
-		h.Network.Isolate(h.Leader().Self().ID)
-		time.Sleep(700 * time.Millisecond)
-		h.Network.Heal()
-	}
-	stop()
-	group.Wait()
-	result := porcupine.CheckOperationsTimeout(partitionModel.ToModel(), events.operations, 30*time.Second)
-	require.Equal(t, porcupine.Ok, result, "history of %d operations", len(events.operations))
-	t.Logf("checked %d operations", len(events.operations))
-}
-
 func exercise(running, ctx context.Context, c *client.Client, id int, events *history) {
 	producer := c.NewProducer(client.ProducerConfig{})
 	defer func() { _ = producer.Close(ctx) }()
@@ -130,4 +107,30 @@ func exercise(running, ctx context.Context, c *client.Client, id int, events *hi
 			return outcome{value: string(messages[0].Value)}, true
 		})
 	}
+}
+
+func TestHistoryIsLinearizableUnderPartitions(t *testing.T) {
+	h := start(t, 3, nil)
+	ctx := clustertest.Within(t, testTimeout)
+	require.NoError(t, h.client().CreateTopic(ctx, "orders", 1))
+	events := &history{started: time.Now()}
+	running, stop := context.WithCancel(ctx)
+	var group sync.WaitGroup
+	for id := range 5 {
+		c := h.client()
+		group.Go(func() { exercise(running, ctx, c, id, events) })
+	}
+
+	for range 4 {
+		time.Sleep(400 * time.Millisecond)
+		h.Network.Isolate(h.Leader().Self().ID)
+		time.Sleep(700 * time.Millisecond)
+		h.Network.Heal()
+	}
+	stop()
+	group.Wait()
+
+	result := porcupine.CheckOperationsTimeout(partitionModel.ToModel(), events.operations, 30*time.Second)
+	require.Equal(t, porcupine.Ok, result, "history of %d operations", len(events.operations))
+	t.Logf("checked %d operations", len(events.operations))
 }

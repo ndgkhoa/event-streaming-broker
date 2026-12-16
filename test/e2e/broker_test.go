@@ -14,11 +14,32 @@ import (
 	"github.com/ndgkhoa/event-streaming-broker/internal/cluster/clustertest"
 )
 
+func send(t *testing.T, ctx context.Context, c *client.Client, from, count int) {
+	t.Helper()
+	producer := c.NewProducer(client.ProducerConfig{})
+	for i := from; i < from+count; i++ {
+		_, err := producer.Send(ctx, "orders", client.Record{Value: value(i)})
+		require.NoError(t, err)
+	}
+	require.NoError(t, producer.Close(ctx))
+}
+
+func consumer(t *testing.T, c *client.Client) *client.Consumer {
+	t.Helper()
+	consumer, err := c.NewConsumer(client.ConsumerConfig{
+		Group: "workers", Topics: []string{"orders"}, SessionTimeout: 2 * time.Second,
+		Fetch: client.FetchOptions{MaxWait: 500 * time.Millisecond},
+	})
+	require.NoError(t, err)
+	return consumer
+}
+
 func TestProduceAndFetch(t *testing.T) {
 	h := start(t, 1, nil)
-	c, ctx := h.client(), within(t)
+	c, ctx := h.client(), clustertest.Within(t, testTimeout)
 	require.NoError(t, c.CreateTopic(ctx, "orders", 3))
 	require.ErrorIs(t, c.CreateTopic(ctx, "orders", 3), client.ErrTopicExists)
+
 	producer := c.NewProducer(client.ProducerConfig{Linger: 2 * time.Millisecond})
 	const total = 1000
 	partitions := map[string]uint32{}
@@ -28,6 +49,7 @@ func TestProduceAndFetch(t *testing.T) {
 		require.NoError(t, err)
 		acks[i] = ack
 	}
+
 	for i, ack := range acks {
 		partition, _, err := ack.Wait(ctx)
 		require.NoError(t, err)
@@ -38,6 +60,7 @@ func TestProduceAndFetch(t *testing.T) {
 		partitions[key] = partition
 	}
 	require.NoError(t, producer.Close(ctx))
+
 	count, last := 0, map[string]string{}
 	for partition := range uint32(3) {
 		for _, m := range readPartition(t, c, "orders", partition) {
@@ -51,21 +74,29 @@ func TestProduceAndFetch(t *testing.T) {
 
 func TestFetchWaitsForNewMessages(t *testing.T) {
 	h := start(t, 1, nil)
-	c, ctx := h.client(), within(t)
+	c, ctx := h.client(), clustertest.Within(t, testTimeout)
 	require.NoError(t, c.CreateTopic(ctx, "orders", 1))
-	result := make(chan []client.Message, 1)
+
+	type fetched struct {
+		messages []client.Message
+		err      error
+	}
+	result := make(chan fetched, 1)
 	go func() {
-		messages, _ := c.Fetch(ctx, "orders", 0, 0, client.FetchOptions{MaxBytes: 100, MaxWait: 20 * time.Second})
-		result <- messages
+		messages, err := c.Fetch(ctx, "orders", 0, 0, client.FetchOptions{MaxBytes: 100, MaxWait: 20 * time.Second})
+		result <- fetched{messages: messages, err: err}
 	}()
+
 	time.Sleep(100 * time.Millisecond)
 	producer := c.NewProducer(client.ProducerConfig{})
 	_, err := producer.Send(ctx, "orders", client.Record{Value: []byte("late")})
 	require.NoError(t, err)
+
 	select {
-	case messages := <-result:
-		require.Len(t, messages, 1)
-		require.Equal(t, "late", string(messages[0].Value))
+	case got := <-result:
+		require.NoError(t, got.err)
+		require.Len(t, got.messages, 1)
+		require.Equal(t, "late", string(got.messages[0].Value))
 	case <-time.After(5 * time.Second):
 		require.Fail(t, "waiting fetch was not woken")
 	}
@@ -74,7 +105,7 @@ func TestFetchWaitsForNewMessages(t *testing.T) {
 
 func TestConsumerGroupResumesFromCommit(t *testing.T) {
 	h := start(t, 3, nil)
-	c, ctx := h.client(), within(t)
+	c, ctx := h.client(), clustertest.Within(t, testTimeout)
 	require.NoError(t, c.CreateTopic(ctx, "orders", 4))
 	const total = 400
 	send(t, ctx, c, 0, total)
@@ -102,6 +133,7 @@ func TestConsumerGroupResumesFromCommit(t *testing.T) {
 		}
 	}
 	require.NoError(t, second.Close(ctx))
+
 	for message, times := range seen {
 		require.Equal(t, 1, times, "deliveries of %s", message)
 	}
@@ -109,7 +141,7 @@ func TestConsumerGroupResumesFromCommit(t *testing.T) {
 
 func TestConsumersShareAndTakeOver(t *testing.T) {
 	h := start(t, 1, nil)
-	c, ctx := h.client(), within(t)
+	c, ctx := h.client(), clustertest.Within(t, testTimeout)
 	require.NoError(t, c.CreateTopic(ctx, "orders", 4))
 	abandoned := h.client()
 	first, second := consumer(t, c), consumer(t, abandoned)
@@ -129,11 +161,13 @@ func TestConsumersShareAndTakeOver(t *testing.T) {
 		send(t, ctx, c, 0, 40)
 		return len(owned(first)) == 2 && len(owned(second)) == 2
 	})
+
 	require.NoError(t, abandoned.Close())
 	clustertest.Eventually(t, "the survivor to own every partition", func() bool {
 		send(t, ctx, c, 0, 40)
 		return len(owned(first)) == 4
 	})
+
 	for _, target := range []*client.Consumer{first, second} {
 		if err := target.Close(ctx); !errors.Is(err, client.ErrClosed) {
 			require.NoError(t, err)
@@ -143,7 +177,7 @@ func TestConsumersShareAndTakeOver(t *testing.T) {
 
 func TestProducerSurvivesFailover(t *testing.T) {
 	h := start(t, 3, nil)
-	c, ctx := h.client(), within(t)
+	c, ctx := h.client(), clustertest.Within(t, testTimeout)
 	require.NoError(t, c.CreateTopic(ctx, "orders", 1))
 	producer := c.NewProducer(client.ProducerConfig{})
 	const total = 600
@@ -159,6 +193,7 @@ func TestProducerSurvivesFailover(t *testing.T) {
 		}
 	}
 	require.NoError(t, producer.Close(ctx))
+
 	messages := readPartition(t, c, "orders", 0)
 	require.Len(t, messages, total)
 	for i, m := range messages {
@@ -168,39 +203,23 @@ func TestProducerSurvivesFailover(t *testing.T) {
 
 func TestServerDropsOversizedAndMalformedFrames(t *testing.T) {
 	h := start(t, 1, nil)
-	for name, frame := range map[string][]byte{
-		"oversized": {0xff, 0xff, 0xff, 0xff},
-		"too short": {0, 0, 0, 1, 1},
-	} {
-		t.Run(name, func(t *testing.T) {
+	tests := []struct {
+		name  string
+		frame []byte
+	}{
+		{name: "oversized", frame: []byte{0xff, 0xff, 0xff, 0xff}},
+		{name: "too short", frame: []byte{0, 0, 0, 1, 1}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
 			conn, err := net.Dial("tcp", h.Peers[0].ClientAddr)
 			require.NoError(t, err)
 			defer conn.Close()
-			_, err = conn.Write(frame)
+			_, err = conn.Write(test.frame)
 			require.NoError(t, err)
 			require.NoError(t, conn.SetReadDeadline(time.Now().Add(5*time.Second)))
 			_, err = conn.Read(make([]byte, 1))
 			require.ErrorIs(t, err, io.EOF, "connection was not closed")
 		})
 	}
-}
-
-func send(t *testing.T, ctx context.Context, c *client.Client, from, count int) {
-	t.Helper()
-	producer := c.NewProducer(client.ProducerConfig{})
-	for i := from; i < from+count; i++ {
-		_, err := producer.Send(ctx, "orders", client.Record{Value: value(i)})
-		require.NoError(t, err)
-	}
-	require.NoError(t, producer.Close(ctx))
-}
-
-func consumer(t *testing.T, c *client.Client) *client.Consumer {
-	t.Helper()
-	consumer, err := c.NewConsumer(client.ConsumerConfig{
-		Group: "workers", Topics: []string{"orders"}, SessionTimeout: 2 * time.Second,
-		Fetch: client.FetchOptions{MaxWait: 500 * time.Millisecond},
-	})
-	require.NoError(t, err)
-	return consumer
 }

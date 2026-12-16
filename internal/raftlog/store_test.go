@@ -43,6 +43,7 @@ func TestLogRoundTrip(t *testing.T) {
 		Extensions: []byte("ext"), AppendedAt: time.Unix(5, 6),
 	}
 	require.NoError(t, s.StoreLog(&want))
+
 	var got raft.Log
 	require.NoError(t, s.GetLog(7, &got))
 	require.Equal(t, want, got)
@@ -56,9 +57,9 @@ func TestDeleteRange(t *testing.T) {
 		first, last uint64
 		next        uint64
 	}{
-		{"prefix", 1, 10, 11, 30, 31},
-		{"suffix", 21, 30, 1, 20, 21},
-		{"everything then a gap", 1, 30, 0, 0, 90},
+		{name: "prefix", low: 1, high: 10, first: 11, last: 30, next: 31},
+		{name: "suffix", low: 21, high: 30, first: 1, last: 20, next: 21},
+		{name: "everything then a gap", low: 1, high: 30, first: 0, last: 0, next: 90},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -70,17 +71,18 @@ func TestDeleteRange(t *testing.T) {
 			fill(t, s, test.next, test.next)
 		})
 	}
-	t.Run("middle is rejected", func(t *testing.T) {
-		s := openStore(t)
-		fill(t, s, 1, 30)
-		require.Error(t, s.DeleteRange(5, 6), "deleted from the middle")
-	})
+}
+
+func TestDeleteRangeRejectsMiddle(t *testing.T) {
+	s := openStore(t)
+	fill(t, s, 1, 30)
+	require.ErrorContains(t, s.DeleteRange(5, 6), "from the middle")
 }
 
 func TestStoreLogsRejectsGap(t *testing.T) {
 	s := openStore(t)
 	fill(t, s, 1, 3)
-	require.Error(t, s.StoreLog(&raft.Log{Index: 5}), "accepted a gap")
+	require.ErrorContains(t, s.StoreLog(&raft.Log{Index: 5}), "does not follow")
 }
 
 func TestDiscardBeforeSnapshot(t *testing.T) {
@@ -88,8 +90,10 @@ func TestDiscardBeforeSnapshot(t *testing.T) {
 	fill(t, s, 1, 10)
 	require.NoError(t, s.DiscardBefore(8))
 	requireRange(t, s, 1, 10)
+
 	require.NoError(t, s.DiscardBefore(50))
 	requireRange(t, s, 0, 0)
+
 	fill(t, s, 51, 52)
 	requireRange(t, s, 51, 52)
 }

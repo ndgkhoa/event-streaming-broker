@@ -11,12 +11,15 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"go.uber.org/goleak"
 
 	"github.com/ndgkhoa/event-streaming-broker/internal/fsys"
 	"github.com/ndgkhoa/event-streaming-broker/internal/fsys/crashfs"
 )
 
 const testDir = "/data/log"
+
+func TestMain(m *testing.M) { goleak.VerifyTestMain(m) }
 
 func mustOpen(t *testing.T, fs fsys.FS, opts Options) *Log {
 	t.Helper()
@@ -53,9 +56,11 @@ func TestReadReturnsWhatWasAppendedAfterReopen(t *testing.T) {
 		appendOne(t, l, fmt.Sprintf("message-%d", i))
 	}
 	require.NoError(t, l.Close())
+
 	reopened, err := Open(fsys.Disk{}, dir, Options{SegmentBytes: 2048})
 	require.NoError(t, err)
 	defer reopened.Close()
+
 	frames := readAll(t, reopened)
 	require.Len(t, frames, 500)
 	for i, frame := range frames {
@@ -68,6 +73,7 @@ func TestReadInsideBatchReturnsWholeBatch(t *testing.T) {
 	l := mustOpen(t, crashfs.New(), Options{})
 	_, err := l.Append(Entry{Count: 10, Payload: []byte("a")}, Entry{Count: 5, Payload: []byte("b")})
 	require.NoError(t, err)
+
 	frames, err := l.Read(12, 1)
 	require.NoError(t, err)
 	require.Len(t, frames, 1)
@@ -79,6 +85,7 @@ func TestReadFrameLargerThanRequestedBytes(t *testing.T) {
 	payload := bytes.Repeat([]byte("x"), 100_000)
 	_, err := l.Append(Entry{Count: 1, Payload: payload})
 	require.NoError(t, err)
+
 	frames, err := l.Read(0, 10)
 	require.NoError(t, err)
 	require.Len(t, frames, 1)
@@ -88,9 +95,11 @@ func TestReadFrameLargerThanRequestedBytes(t *testing.T) {
 func TestReadOutOfRange(t *testing.T) {
 	l := mustOpen(t, crashfs.New(), Options{})
 	appendOne(t, l, "a")
+
 	frames, err := l.Read(1, 10)
 	require.NoError(t, err)
 	require.Empty(t, frames)
+
 	_, err = l.Read(2, 10)
 	require.ErrorIs(t, err, ErrOutOfRange)
 }
@@ -104,6 +113,7 @@ func TestEveryTruncatedTailRecoversToValidPrefix(t *testing.T) {
 		ends = append(ends, l.Bytes())
 	}
 	require.NoError(t, l.Close())
+
 	for size := l.Bytes(); size >= segmentHeaderSize; size-- {
 		file, err := fs.Open(segmentPath(testDir, 0))
 		require.NoError(t, err)
@@ -126,10 +136,12 @@ func TestCorruptionInSealedSegmentIsReported(t *testing.T) {
 		appendOne(t, l, fmt.Sprintf("payload-%d", i))
 	}
 	require.NoError(t, l.Close())
+
 	file, err := fs.Open(segmentPath(testDir, 0))
 	require.NoError(t, err)
 	_, err = file.WriteAt([]byte{0xff}, segmentHeaderSize+FrameHeaderSize+2)
 	require.NoError(t, err)
+
 	reopened := mustOpen(t, fs, Options{SegmentBytes: 200})
 	_, err = reopened.Read(0, 100)
 	require.ErrorIs(t, err, ErrCorrupt)
@@ -139,8 +151,10 @@ func TestFailedSyncDisablesLog(t *testing.T) {
 	fs := crashfs.New()
 	l := mustOpen(t, fs, Options{})
 	appendOne(t, l, "a")
+
 	fs.FailSync(true)
 	require.ErrorIs(t, l.Sync(), crashfs.ErrInjected)
+
 	fs.FailSync(false)
 	require.ErrorIs(t, l.Sync(), ErrPoisoned, "sync after failure")
 	_, err := l.Append(Entry{Count: 1})
@@ -151,10 +165,12 @@ func TestPartialWriteIsDiscardedOnReopen(t *testing.T) {
 	fs := crashfs.New()
 	l := mustOpen(t, fs, Options{})
 	appendOne(t, l, "kept")
+
 	fs.FailWrite(true)
 	_, err := l.Append(Entry{Count: 1, Payload: []byte("torn")})
-	require.Error(t, err, "append succeeded on a failing disk")
+	require.ErrorIs(t, err, crashfs.ErrInjected, "append succeeded on a failing disk")
 	fs.FailWrite(false)
+
 	reopened := mustOpen(t, fs, Options{})
 	require.Equal(t, uint64(1), reopened.Next())
 }
@@ -165,11 +181,13 @@ func TestExportCanBeImportedElsewhere(t *testing.T) {
 		appendOne(t, source, fmt.Sprintf("payload-%d", i))
 	}
 	require.NoError(t, source.TruncatePrefix(20))
+
 	export, err := source.Export(40)
 	require.NoError(t, err)
 	raw, err := io.ReadAll(export)
 	require.NoError(t, err)
 	require.Len(t, raw, int(export.Size))
+
 	next := export.Start
 	for reader := bytes.NewReader(raw); reader.Len() > 0; {
 		frame, err := ReadFrame(reader)
@@ -243,6 +261,7 @@ func TestReadersRunDuringAppendAndRetention(t *testing.T) {
 			}
 		}()
 	}
+
 	for i := range 5000 {
 		appendOne(t, l, fmt.Sprintf("payload-%d", i))
 		if i%100 == 0 {
@@ -250,6 +269,7 @@ func TestReadersRunDuringAppendAndRetention(t *testing.T) {
 			require.NoError(t, err)
 		}
 	}
+
 	close(stop)
 	for range cap(done) {
 		require.NoError(t, <-done)

@@ -1,6 +1,7 @@
 package clustertest
 
 import (
+	"context"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -93,6 +94,13 @@ func (c *Cluster) Leader(except ...string) *cluster.Node {
 		return false
 	})
 	return leader
+}
+
+func Within(t testing.TB, timeout time.Duration) context.Context {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), timeout)
+	t.Cleanup(cancel)
+	return ctx
 }
 
 // Eventually waits for condition on the test goroutine, so it may make assertions.

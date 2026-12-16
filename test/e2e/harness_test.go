@@ -19,6 +19,8 @@ import (
 	"github.com/ndgkhoa/event-streaming-broker/internal/server"
 )
 
+const testTimeout = 40 * time.Second
+
 func TestMain(m *testing.M) { goleak.VerifyTestMain(m) }
 
 type harness struct {
@@ -98,18 +100,11 @@ func (h *harness) client() *client.Client {
 	return c
 }
 
-func within(t *testing.T) context.Context {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
-	t.Cleanup(cancel)
-	return ctx
-}
-
 func value(i int) []byte { return fmt.Appendf(nil, "message-%05d", i) }
 
 func readPartition(t *testing.T, c *client.Client, topic string, partition uint32) []client.Message {
 	t.Helper()
-	ctx := within(t)
+	ctx := clustertest.Within(t, testTimeout)
 	offset, end, err := c.Offsets(ctx, topic, partition)
 	require.NoError(t, err)
 	var all []client.Message
@@ -120,11 +115,4 @@ func readPartition(t *testing.T, c *client.Client, topic string, partition uint3
 		offset = messages[len(messages)-1].Offset + 1
 	}
 	return all
-}
-
-func short(t *testing.T) context.Context {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	t.Cleanup(cancel)
-	return ctx
 }

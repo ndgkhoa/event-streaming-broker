@@ -1,13 +1,13 @@
 package e2e
 
 import (
-	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
+	"io"
 	"math/big"
 	"net"
 	"os"
@@ -20,6 +20,7 @@ import (
 	"github.com/ndgkhoa/event-streaming-broker/client"
 	"github.com/ndgkhoa/event-streaming-broker/internal/app"
 	"github.com/ndgkhoa/event-streaming-broker/internal/cluster"
+	"github.com/ndgkhoa/event-streaming-broker/internal/cluster/clustertest"
 	"github.com/ndgkhoa/event-streaming-broker/internal/server"
 )
 
@@ -72,11 +73,9 @@ func TestMutualTLS(t *testing.T) {
 		c, err := client.New(client.Config{Addresses: []string{leader.Self().ClientAddr}, TLS: config})
 		require.NoError(t, err)
 		defer c.Close()
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		return c.CreateTopic(ctx, "secure", 1)
+		return c.CreateTopic(clustertest.Within(t, 3*time.Second), "secure", 1)
 	}
-	require.Error(t, connect(&tls.Config{RootCAs: clientTLS.RootCAs}), "client without a certificate was accepted")
-	require.Error(t, connect(nil), "plain text client was accepted")
+	require.ErrorContains(t, connect(&tls.Config{RootCAs: clientTLS.RootCAs}), "certificate required")
+	require.ErrorIs(t, connect(nil), io.EOF, "plain text client was accepted")
 	require.NoError(t, connect(clientTLS))
 }

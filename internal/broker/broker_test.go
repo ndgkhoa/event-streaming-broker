@@ -35,71 +35,6 @@ func batch(t testingT, producer, sequence uint64, value string) []byte {
 	return data
 }
 
-func TestProducerSequence(t *testing.T) {
-	b := newBroker(t, crashfs.New(), nil)
-	b.Apply(1, CreateTopic{Name: "orders", Partitions: 1}.Encode())
-	steps := []struct {
-		name     string
-		sequence uint64
-		want     Result
-	}{
-		{"first", 1, Result{Offset: 0}},
-		{"second", 2, Result{Offset: 1}},
-		{"retry", 2, Result{Offset: 1, Duplicate: true}},
-		{"old", 1, Result{Err: ErrStaleSequence}},
-		{"gap", 4, Result{Err: ErrSequenceGap}},
-		{"third", 3, Result{Offset: 2}},
-	}
-	for i, step := range steps {
-		got := b.Apply(uint64(i+2), Append{TopicID: 1, Batch: batch(t, 9, step.sequence, step.name)}.Encode())
-		require.Equal(t, step.want, got, step.name)
-	}
-}
-
-func TestProducerTableIsBounded(t *testing.T) {
-	b := newBroker(t, crashfs.New(), nil)
-	b.Apply(1, CreateTopic{Name: "orders", Partitions: 1}.Encode())
-	for i := range uint64(maxProducersPerPartition + 10) {
-		b.Apply(i+2, Append{TopicID: 1, Batch: batch(t, i+1, 1, "x")}.Encode())
-	}
-	_, p, err := b.Partition("orders", 0)
-	require.NoError(t, err)
-	require.Len(t, p.producers, maxProducersPerPartition)
-	require.NotContains(t, p.producers, uint64(1), "oldest producer is still present")
-}
-
-func TestStaleGenerationCannotMoveOffset(t *testing.T) {
-	b := newBroker(t, crashfs.New(), nil)
-	b.Apply(1, CreateTopic{Name: "orders", Partitions: 1}.Encode())
-	id := PartitionID{TopicID: 1}
-	commit := func(generation, offset uint64) Result {
-		return b.Apply(2, CommitOffsets{
-			Group: "g", Generation: generation, Offsets: []PartitionOffset{{PartitionID: id, Offset: offset}},
-		}.Encode())
-	}
-	require.NoError(t, commit(5, 50).Err)
-	require.ErrorIs(t, commit(4, 10).Err, ErrStaleGeneration)
-	offset, _ := b.CommittedOffset("g", id)
-	require.Equal(t, uint64(50), offset)
-}
-
-func TestDiskFailureStopsBroker(t *testing.T) {
-	fs := crashfs.New()
-	var reported error
-	b := New(fs, Options{Dir: testDir, OnFailure: func(err error) { reported = err }})
-	require.NoError(t, b.RestoreLocal(nil))
-	b.Apply(1, CreateTopic{Name: "orders", Partitions: 1}.Encode())
-	fs.FailWrite(true)
-	got := b.Apply(2, Append{TopicID: 1, Batch: batch(t, 0, 0, "x")}.Encode())
-	require.ErrorIs(t, got.Err, ErrUnavailable)
-	fs.FailWrite(false)
-	got = b.Apply(3, CreateTopic{Name: "later", Partitions: 1}.Encode())
-	require.ErrorIs(t, got.Err, ErrUnavailable, "broker kept applying after a failure")
-	require.Error(t, reported, "failure was not reported")
-	_, err := b.Snapshot()
-	require.Error(t, err, "failed broker produced a snapshot")
-}
-
 func contents(t testingT, b *Broker) string {
 	t.Helper()
 	var out bytes.Buffer
@@ -143,6 +78,79 @@ func drawCommand(t *rapid.T) []byte {
 		value := rapid.StringN(0, 100, 200).Draw(t, "value")
 		return Append{TopicID: topicID, Partition: partition, Batch: batch(t, producer, sequence, value)}.Encode()
 	}
+}
+
+func TestProducerSequence(t *testing.T) {
+	b := newBroker(t, crashfs.New(), nil)
+	b.Apply(1, CreateTopic{Name: "orders", Partitions: 1}.Encode())
+
+	steps := []struct {
+		name     string
+		sequence uint64
+		want     Result
+	}{
+		{name: "first", sequence: 1, want: Result{Offset: 0}},
+		{name: "second", sequence: 2, want: Result{Offset: 1}},
+		{name: "retry", sequence: 2, want: Result{Offset: 1, Duplicate: true}},
+		{name: "old", sequence: 1, want: Result{Err: ErrStaleSequence}},
+		{name: "gap", sequence: 4, want: Result{Err: ErrSequenceGap}},
+		{name: "third", sequence: 3, want: Result{Offset: 2}},
+	}
+
+	for i, step := range steps {
+		got := b.Apply(uint64(i+2), Append{TopicID: 1, Batch: batch(t, 9, step.sequence, step.name)}.Encode())
+		require.Equal(t, step.want, got, step.name)
+	}
+}
+
+func TestProducerTableIsBounded(t *testing.T) {
+	b := newBroker(t, crashfs.New(), nil)
+	b.Apply(1, CreateTopic{Name: "orders", Partitions: 1}.Encode())
+
+	for i := range uint64(maxProducersPerPartition + 10) {
+		b.Apply(i+2, Append{TopicID: 1, Batch: batch(t, i+1, 1, "x")}.Encode())
+	}
+
+	_, p, err := b.Partition("orders", 0)
+	require.NoError(t, err)
+	require.Len(t, p.producers, maxProducersPerPartition)
+	require.NotContains(t, p.producers, uint64(1), "oldest producer is still present")
+}
+
+func TestStaleGenerationCannotMoveOffset(t *testing.T) {
+	b := newBroker(t, crashfs.New(), nil)
+	b.Apply(1, CreateTopic{Name: "orders", Partitions: 1}.Encode())
+	id := PartitionID{TopicID: 1}
+	commit := func(generation, offset uint64) Result {
+		return b.Apply(2, CommitOffsets{
+			Group: "g", Generation: generation, Offsets: []PartitionOffset{{PartitionID: id, Offset: offset}},
+		}.Encode())
+	}
+
+	require.NoError(t, commit(5, 50).Err)
+	require.ErrorIs(t, commit(4, 10).Err, ErrStaleGeneration)
+	offset, _ := b.CommittedOffset("g", id)
+	require.Equal(t, uint64(50), offset)
+}
+
+func TestDiskFailureStopsBroker(t *testing.T) {
+	fs := crashfs.New()
+	var reported error
+	b := New(fs, Options{Dir: testDir, OnFailure: func(err error) { reported = err }})
+	require.NoError(t, b.RestoreLocal(nil))
+	b.Apply(1, CreateTopic{Name: "orders", Partitions: 1}.Encode())
+
+	fs.FailWrite(true)
+	got := b.Apply(2, Append{TopicID: 1, Batch: batch(t, 0, 0, "x")}.Encode())
+	require.ErrorIs(t, got.Err, ErrUnavailable)
+
+	fs.FailWrite(false)
+	got = b.Apply(3, CreateTopic{Name: "later", Partitions: 1}.Encode())
+	require.ErrorIs(t, got.Err, ErrUnavailable, "broker kept applying after a failure")
+
+	require.ErrorIs(t, reported, crashfs.ErrInjected, "failure was not reported")
+	_, err := b.Snapshot()
+	require.ErrorIs(t, err, crashfs.ErrInjected, "failed broker produced a snapshot")
 }
 
 func TestCrashRestoreAndReplayRebuildsState(t *testing.T) {
@@ -203,6 +211,7 @@ func TestTotalPartitionsAreLimited(t *testing.T) {
 	b.topics["large"] = &Topic{ID: 1, Name: "large", Partitions: make([]*Partition, MaxTotalPartitions-1)}
 	got := b.Apply(2, CreateTopic{Name: "over", Partitions: 2}.Encode())
 	require.ErrorIs(t, got.Err, ErrTooManyPartitions)
+
 	got = b.Apply(3, CreateTopic{Name: "fits", Partitions: 1}.Encode())
 	require.NoError(t, got.Err)
 }

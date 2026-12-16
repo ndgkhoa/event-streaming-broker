@@ -1,7 +1,6 @@
 package e2e
 
 import (
-	"context"
 	"encoding/binary"
 	"io"
 	"net"
@@ -12,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ndgkhoa/event-streaming-broker/client"
+	"github.com/ndgkhoa/event-streaming-broker/internal/cluster/clustertest"
 )
 
 func TestStalledRequestDoesNotHoldMemory(t *testing.T) {
@@ -19,9 +19,11 @@ func TestStalledRequestDoesNotHoldMemory(t *testing.T) {
 	h.stopServer("n1")
 	h.config.ReadTimeout = 300 * time.Millisecond
 	h.serve("n1")
+
 	conn, err := net.Dial("tcp", h.Peers[0].ClientAddr)
 	require.NoError(t, err)
 	defer conn.Close()
+
 	_, err = conn.Write(binary.BigEndian.AppendUint32(nil, 1<<20))
 	require.NoError(t, err)
 	require.NoError(t, conn.SetReadDeadline(time.Now().Add(5*time.Second)))
@@ -35,8 +37,9 @@ func TestConnectionLimit(t *testing.T) {
 	h.config.MaxConnections = 1
 	h.serve("n1")
 	first, second := h.client(), h.client()
-	_, err := first.Topics(within(t))
+	_, err := first.Topics(clustertest.Within(t, testTimeout))
 	require.NoError(t, err)
+
 	conn, err := net.Dial("tcp", h.Peers[0].ClientAddr)
 	require.NoError(t, err)
 	defer conn.Close()
@@ -44,8 +47,9 @@ func TestConnectionLimit(t *testing.T) {
 	_, err = conn.Read(make([]byte, 1))
 	require.Error(t, err, "connection over the limit was accepted")
 	require.NotErrorIs(t, err, os.ErrDeadlineExceeded)
+
 	require.NoError(t, first.Close())
-	_, err = second.Topics(within(t))
+	_, err = second.Topics(clustertest.Within(t, testTimeout))
 	require.NoError(t, err, "connection slot was not freed")
 }
 
@@ -56,18 +60,17 @@ func TestConsumerReportsPermanentErrors(t *testing.T) {
 			Group: "g", Topics: []string{"orders"}, SessionTimeout: time.Millisecond,
 		})
 		require.NoError(t, err)
-		defer consumer.Close(within(t))
-		_, err = consumer.Poll(short(t))
-		require.Error(t, err)
-		require.NotErrorIs(t, err, context.DeadlineExceeded)
+		defer consumer.Close(clustertest.Within(t, testTimeout))
+		_, err = consumer.Poll(clustertest.Within(t, 5*time.Second))
+		require.ErrorContains(t, err, "session timeout")
 	})
 	t.Run("closed client", func(t *testing.T) {
 		c := h.client()
 		consumer, err := c.NewConsumer(client.ConsumerConfig{Group: "g", Topics: []string{"orders"}})
 		require.NoError(t, err)
-		defer consumer.Close(within(t))
+		defer consumer.Close(clustertest.Within(t, testTimeout))
 		require.NoError(t, c.Close())
-		_, err = consumer.Poll(short(t))
+		_, err = consumer.Poll(clustertest.Within(t, 5*time.Second))
 		require.ErrorIs(t, err, client.ErrClosed)
 	})
 }

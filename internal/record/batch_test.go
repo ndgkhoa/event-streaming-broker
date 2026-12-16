@@ -16,6 +16,7 @@ func TestBatchRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	batch, err := Decode(data)
 	require.NoError(t, err)
+
 	require.Equal(t, Info{ProducerID: 5, Sequence: 6, Timestamp: 110, Count: 3}, batch.Info)
 	require.Equal(t, records, batch.Records)
 }
@@ -25,7 +26,7 @@ func TestDecodeRejectsEveryTruncation(t *testing.T) {
 	require.NoError(t, err)
 	for size := range data {
 		_, err = Decode(data[:size])
-		require.Error(t, err, "accepted %d of %d bytes", size, len(data))
+		require.ErrorIs(t, err, ErrInvalidBatch, "accepted %d of %d bytes", size, len(data))
 	}
 }
 

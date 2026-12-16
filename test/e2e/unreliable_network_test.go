@@ -76,12 +76,13 @@ func TestRetryAfterLostReplyIsStoredOnce(t *testing.T) {
 	upstream := clustertest.FreeAddress(t)
 	proxy := network.add("clients", h.Peers[0].ClientAddr, upstream)
 	h.serveAt("n1", upstream)
-	c, ctx := h.client(), within(t)
+	c, ctx := h.client(), clustertest.Within(t, testTimeout)
 	require.NoError(t, c.CreateTopic(ctx, "orders", 1))
 	_, partition, err := h.Nodes["n1"].Broker().Partition("orders", 0)
 	require.NoError(t, err)
 	producer := c.NewProducer(client.ProducerConfig{})
 	const rounds = 5
+
 	for i := range rounds {
 		restore := dropReplies(t, proxy)
 		ack, err := producer.SendTo(ctx, "orders", 0, client.Record{Value: value(i)})
@@ -92,19 +93,21 @@ func TestRetryAfterLostReplyIsStoredOnce(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, uint64(i), offset)
 	}
+
 	require.NoError(t, producer.Close(ctx))
 	requireStoredInOrder(t, c, rounds)
 }
 
 func TestLeaderThatHearsNoRepliesIsReplaced(t *testing.T) {
 	h, links := startProxies(t).betweenNodes(3)
-	c, ctx := h.client(), within(t)
+	c, ctx := h.client(), clustertest.Within(t, testTimeout)
 	require.NoError(t, c.CreateTopic(ctx, "orders", 1))
 	producer := c.NewProducer(client.ProducerConfig{})
 	const total = 200
 	old := h.Leader().Self().ID
 	var restores []func()
 	acks := make([]*client.Ack, total)
+
 	for i := range total {
 		if i == total/2 {
 			for id, link := range links {
@@ -117,21 +120,24 @@ func TestLeaderThatHearsNoRepliesIsReplaced(t *testing.T) {
 		require.NoError(t, err)
 		acks[i] = ack
 	}
+
 	for i, ack := range acks {
 		_, _, err := ack.Wait(ctx)
 		require.NoError(t, err, "message %d", i)
 	}
+
 	h.Leader(old)
 	for _, restore := range restores {
 		restore()
 	}
+
 	require.NoError(t, producer.Close(ctx))
 	requireStoredInOrder(t, c, total)
 }
 
 func TestAcknowledgementWaitsForSlowMajority(t *testing.T) {
 	h, links := startProxies(t).betweenNodes(3)
-	c, ctx := h.client(), within(t)
+	c, ctx := h.client(), clustertest.Within(t, testTimeout)
 	require.NoError(t, c.CreateTopic(ctx, "orders", 1))
 	const delay = 40 * time.Millisecond
 	for _, link := range links {
@@ -140,6 +146,7 @@ func TestAcknowledgementWaitsForSlowMajority(t *testing.T) {
 	}
 	producer := c.NewProducer(client.ProducerConfig{})
 	const total = 10
+
 	for i := range total {
 		started := time.Now()
 		ack, err := producer.Send(ctx, "orders", client.Record{Value: value(i)})
@@ -148,6 +155,7 @@ func TestAcknowledgementWaitsForSlowMajority(t *testing.T) {
 		require.NoError(t, err)
 		require.GreaterOrEqual(t, time.Since(started), delay, "acknowledged before a follower could answer")
 	}
+
 	require.NoError(t, producer.Close(ctx))
 	requireStoredInOrder(t, c, total)
 }

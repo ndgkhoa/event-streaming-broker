@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"syscall"
 	"testing"
 	"time"
 
@@ -44,6 +45,7 @@ func TestRunServesUntilCancelled(t *testing.T) {
 		Server: server.DefaultConfig(), ClientBind: clientAddr, AdminBind: adminAddr,
 		ShutdownTimeout: 5 * time.Second, Logger: slog.New(slog.DiscardHandler),
 	}
+
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	result := make(chan error, 1)
@@ -56,6 +58,7 @@ func TestRunServesUntilCancelled(t *testing.T) {
 	c, err := client.New(client.Config{Addresses: []string{clientAddr}})
 	require.NoError(t, err)
 	require.NoError(t, c.CreateTopic(ctx, "orders", 2))
+
 	_, metrics := get(t, adminAddr, "/metrics")
 	for _, want := range []string{
 		"broker_serving_leader 1", "broker_connections 1", `broker_partition_next_offset{partition="1",topic="orders"} 0`,
@@ -63,8 +66,10 @@ func TestRunServesUntilCancelled(t *testing.T) {
 	} {
 		assert.Contains(t, metrics, want)
 	}
+
 	require.NoError(t, c.Close())
-	assert.Error(t, app.Run(ctx, config), "started twice on the same address")
+	assert.ErrorIs(t, app.Run(ctx, config), syscall.EADDRINUSE, "started twice on the same address")
+
 	cancel()
 	require.NoError(t, <-result, "shutdown")
 }
