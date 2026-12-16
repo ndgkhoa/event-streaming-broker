@@ -5,7 +5,7 @@
 ![Prometheus](https://img.shields.io/badge/Prometheus-Metrics-E6522C?logo=prometheus&logoColor=white&labelColor=black)
 ![Docker](https://img.shields.io/badge/Docker-Distroless-2496ED?logo=docker&logoColor=white&labelColor=black)
 ![Testify](https://img.shields.io/badge/Testify-Toxiproxy-5FA04E?labelColor=black)
-![golangci-lint](https://img.shields.io/badge/golangci--lint-v2-60A5FA?logo=go&logoColor=white&labelColor=black)
+![golangci-lint](https://img.shields.io/badge/golangci--lint-v2-60A5FA?labelColor=black)
 
 [![CI](https://github.com/ndgkhoa/event-streaming-broker/actions/workflows/ci.yml/badge.svg)](https://github.com/ndgkhoa/event-streaming-broker/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/ndgkhoa/event-streaming-broker?sort=semver&label=release&color=orange)](https://github.com/ndgkhoa/event-streaming-broker/releases)
