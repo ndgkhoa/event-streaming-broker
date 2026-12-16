@@ -1,0 +1,34 @@
+name: event-streaming-broker
+
+x-node: &node
+  image: event-streaming-broker:local
+  restart: unless-stopped
+  stop_grace_period: 30s
+
+x-environment: &environment
+  BROKER_PEERS: n1=n1:7101/n1:7001,n2=n2:7101/n2:7001,n3=n3:7101/n3:7001
+
+services:
+  n1:
+    <<: *node
+    environment:
+      <<: *environment
+      BROKER_ID: n1
+    volumes: [n1:/var/lib/broker]
+  n2:
+    <<: *node
+    environment:
+      <<: *environment
+      BROKER_ID: n2
+    volumes: [n2:/var/lib/broker]
+  n3:
+    <<: *node
+    environment:
+      <<: *environment
+      BROKER_ID: n3
+    volumes: [n3:/var/lib/broker]
+
+volumes:
+  n1:
+  n2:
+  n3:
