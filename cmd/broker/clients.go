@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"strings"
@@ -65,11 +66,13 @@ type topicListCommand struct {
 	Timeout time.Duration `default:"15s"`
 }
 
-func (c *topicListCommand) Run(ctx context.Context) error {
+func (c *topicListCommand) Run(ctx context.Context, std streams) error {
 	return withClient(ctx, c.connectFlags, c.Timeout, func(ctx context.Context, cl *client.Client) error {
 		topics, err := cl.Topics(ctx)
 		for _, topic := range topics {
-			fmt.Printf("%s\t%d\n", topic.Name, topic.Partitions)
+			if _, err := fmt.Fprintf(std.out, "%s\t%d\n", topic.Name, topic.Partitions); err != nil {
+				return err
+			}
 		}
 		return err
 	})
@@ -92,7 +95,7 @@ type produceCommand struct {
 	KeySeparator string `help:"Split each line into key and value at this text."`
 }
 
-func (c *produceCommand) Run(ctx context.Context) error {
+func (c *produceCommand) Run(ctx context.Context, std streams) error {
 	cl, err := c.connect()
 	if err != nil {
 		return err
@@ -111,15 +114,15 @@ func (c *produceCommand) Run(ctx context.Context) error {
 		result <- errors.Join(failures...)
 	}()
 
-	err = c.sendLines(ctx, producer, acks)
+	err = c.sendLines(ctx, std.in, producer, acks)
 	close(acks)
 	closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), closeTimeout)
 	defer cancel()
 	return errors.Join(err, producer.Close(closeCtx), <-result)
 }
 
-func (c *produceCommand) sendLines(ctx context.Context, producer *client.Producer, acks chan<- *client.Ack) error {
-	lines := bufio.NewScanner(os.Stdin)
+func (c *produceCommand) sendLines(ctx context.Context, input io.Reader, producer *client.Producer, acks chan<- *client.Ack) error {
+	lines := bufio.NewScanner(input)
 	lines.Buffer(make([]byte, 64<<10), maxBatchLimit)
 	for lines.Scan() {
 		record := client.Record{Value: []byte(lines.Text())}
@@ -144,7 +147,7 @@ type consumeCommand struct {
 	Latest bool     `help:"Start at the end when the group has no committed offset."`
 }
 
-func (c *consumeCommand) Run(ctx context.Context) error {
+func (c *consumeCommand) Run(ctx context.Context, std streams) error {
 	cl, err := c.connect()
 	if err != nil {
 		return err
@@ -161,13 +164,13 @@ func (c *consumeCommand) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	err = printMessages(ctx, consumer)
+	err = printMessages(ctx, std.out, consumer)
 	closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), closeTimeout)
 	defer cancel()
 	return errors.Join(err, consumer.Close(closeCtx))
 }
 
-func printMessages(ctx context.Context, consumer *client.Consumer) error {
+func printMessages(ctx context.Context, out io.Writer, consumer *client.Consumer) error {
 	for {
 		messages, err := consumer.Poll(ctx)
 		if ctx.Err() != nil {
@@ -177,7 +180,9 @@ func printMessages(ctx context.Context, consumer *client.Consumer) error {
 			return err
 		}
 		for _, m := range messages {
-			fmt.Printf("%s\t%d\t%d\t%s\t%s\n", m.Topic, m.Partition, m.Offset, m.Key, m.Value)
+			if _, err := fmt.Fprintf(out, "%s\t%d\t%d\t%s\t%s\n", m.Topic, m.Partition, m.Offset, m.Key, m.Value); err != nil {
+				return err
+			}
 		}
 		if err := consumer.Commit(context.WithoutCancel(ctx)); err != nil && !errors.Is(err, client.ErrRebalanced) {
 			return err

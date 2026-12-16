@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"sync"
 	"time"
@@ -29,7 +30,7 @@ func (c *benchCommand) Validate() error {
 	return nil
 }
 
-func (c *benchCommand) Run(ctx context.Context) error {
+func (c *benchCommand) Run(ctx context.Context, std streams) error {
 	err := withClient(ctx, c.connectFlags, closeTimeout, func(ctx context.Context, cl *client.Client) error {
 		return cl.CreateTopic(ctx, c.Topic, c.Partitions)
 	})
@@ -52,8 +53,7 @@ func (c *benchCommand) Run(ctx context.Context) error {
 		total.latencies = append(total.latencies, result.latencies...)
 		total.longestGap = max(total.longestGap, result.longestGap)
 	}
-	c.report(total, elapsed)
-	return errors.Join(failures...)
+	return errors.Join(append(failures, c.report(std.out, total, elapsed))...)
 }
 
 type benchResult struct {
@@ -120,19 +120,22 @@ func collectAcks(ctx context.Context, pending <-chan sentMessage) (benchResult, 
 	return result, failure
 }
 
-func (c *benchCommand) report(result benchResult, elapsed time.Duration) {
+func (c *benchCommand) report(out io.Writer, result benchResult, elapsed time.Duration) error {
 	latencies := result.latencies
 	if len(latencies) == 0 {
-		fmt.Println("no message was acknowledged")
-		return
+		_, err := fmt.Fprintln(out, "no message was acknowledged")
+		return err
 	}
 	slices.Sort(latencies)
 	quantile := func(q float64) time.Duration {
 		return latencies[int(q*float64(len(latencies)-1))].Round(10 * time.Microsecond)
 	}
 	rate := float64(len(latencies)) / elapsed.Seconds()
-	fmt.Printf("messages    %d\n", len(latencies))
-	fmt.Printf("throughput  %.0f msg/s, %.1f MiB/s\n", rate, rate*float64(c.Size)/(1<<20))
-	fmt.Printf("latency     p50 %v, p99 %v, p99.9 %v, max %v\n", quantile(0.5), quantile(0.99), quantile(0.999), quantile(1))
-	fmt.Printf("longest gap %v without an acknowledgement\n", result.longestGap.Round(time.Millisecond))
+	_, err := fmt.Fprintf(out, `messages    %d
+throughput  %.0f msg/s, %.1f MiB/s
+latency     p50 %v, p99 %v, p99.9 %v, max %v
+longest gap %v without an acknowledgement
+`, len(latencies), rate, rate*float64(c.Size)/(1<<20),
+		quantile(0.5), quantile(0.99), quantile(0.999), quantile(1), result.longestGap.Round(time.Millisecond))
+	return err
 }
