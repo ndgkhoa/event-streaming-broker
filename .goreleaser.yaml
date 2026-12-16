@@ -1,0 +1,20 @@
+version: 2
+project_name: event-streaming-broker
+builds:
+  - main: ./cmd/broker
+    binary: broker
+    env: [CGO_ENABLED=0]
+    goos: [linux, darwin]
+    goarch: [amd64, arm64]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    flags: [-trimpath]
+    ldflags: ["-s -w -X main.version={{ .Version }}"]
+archives:
+  - formats: [tar.gz]
+checksum:
+  name_template: checksums.txt
+changelog:
+  use: github
+  sort: asc
+  filters:
+    exclude: ['^(docs|test|build|chore|ci|refactor)(\(.+\))?:', '^Merge ']
