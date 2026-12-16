@@ -1,0 +1,58 @@
+name: Bug report
+description: Something behaves incorrectly
+labels: [bug]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: The actual behavior. For lost, duplicated or reordered messages, include topic, partition and offsets.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Commands, or a short Go program that uses the client.
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `broker --version`, or the client version in your go.mod.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: nodes
+    attributes:
+      label: Cluster
+      options:
+        - One node
+        - Three nodes
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: Linux amd64, Docker, ext4
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Logs of every node around the time of the problem. Remove secrets first.
+      render: text
