@@ -30,6 +30,6 @@ make check    # linters, all tests with the race detector, govulncheck
 4. Update the README and `docs/` if behavior or limits changed.
 5. Open a pull request and fill in the template.
 
-Commit messages and pull request titles follow `type(scope): subject`, for example `fix(storage): cut a torn tail on open`. The full rules are in [docs/code-standards.md](docs/code-standards.md), and CI checks them.
+Commit messages and pull request titles follow `type(scope): subject`, for example `fix(storage): cut a torn tail on open`. The scope is left out for project-wide changes: `docs: add the README`. The full rules are in [docs/code-standards.md](docs/code-standards.md), and CI checks them.
 
 How the parts fit together is described in [docs/system-architecture.md](docs/system-architecture.md).

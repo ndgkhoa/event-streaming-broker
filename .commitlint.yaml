@@ -5,7 +5,6 @@ rules:
   - header-max-length
   - header-full-stop
   - type-enum
-  - scope-empty
   - scope-enum
   - description-empty
   - body-leading-blank
@@ -21,11 +20,10 @@ settings:
     argument: "."
   type-enum:
     argument: [feat, fix, perf, refactor, test, docs, build, ci, chore, revert]
-  scope-empty: {}
   scope-enum:
-    argument: [client, cli, server, wire, group, cluster, broker, storage, admin, app, test, docker, release, ci, deps, repo]
+    argument: [client, cli, server, wire, group, cluster, broker, storage, admin, app, test, docker, release, ci, deps]
     flags:
-      allow-empty: false
+      allow-empty: true
   description-empty: {}
   body-leading-blank: {}
   body-max-line-length:

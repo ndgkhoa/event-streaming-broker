@@ -2,7 +2,7 @@
 
 ## Commits
 
-[Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) with a required scope:
+[Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) with an optional scope:
 
 ```
 type(scope): subject
@@ -30,8 +30,9 @@ Refs: #12
 | `cluster`, `broker`, `storage` | Raft node and `raftlog`, state machine and `record`, log engine and `fsys` |
 | `admin`, `app` | Health and metrics, start-up |
 | `test` | End-to-end and kill tests |
-| `docker`, `release`, `ci`, `deps`, `repo` | Image, publishing, pipelines, dependencies, project files |
+| `docker`, `release`, `ci`, `deps` | Image, publishing, pipelines, dependencies |
 
+- Leave the scope out when a change spans the whole project, such as the README, Git hooks or the Go module: `docs: add the README`.
 - The subject is imperative and has no full stop. The whole first line is at most 72 characters.
 - It names the change, not a plan step: never "phase 1".
 - Mark a breaking change with `!` and a `BREAKING CHANGE:` footer. Stored data, Raft commands, the wire protocol, flags and the `client` package all count.
